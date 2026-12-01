@@ -309,16 +309,54 @@ const DEVICE_IMAGES = {
  }
  preloadDeviceImages();
 
+ function getContentBounds(){
+   let minX=Infinity, minY=Infinity, maxX=-Infinity, maxY=-Infinity;
+   let found=false;
+   const expand=(x,y,pad=0)=>{
+     minX=Math.min(minX,x-pad); minY=Math.min(minY,y-pad);
+     maxX=Math.max(maxX,x+pad); maxY=Math.max(maxY,y+pad);
+     found=true;
+   };
+   placed.querySelectorAll('.object[data-kind="device"]').forEach(g=>{
+     const x=+g.dataset.x, y=+g.dataset.y, w=+g.dataset.w, h=+g.dataset.h;
+     expand(x,y); expand(x+w,y+h);
+   });
+   wires.querySelectorAll('line, path').forEach(el=>{
+     const lw=+(el.getAttribute('stroke-width')||el.dataset.width||3);
+     const pad=lw/2+2;
+     if(el.tagName.toLowerCase()==='line'){
+       expand(+el.getAttribute('x1'), +el.getAttribute('y1'), pad);
+       expand(+el.getAttribute('x2'), +el.getAttribute('y2'), pad);
+     }else{
+       const d=el.getAttribute('d')||'';
+       const parts=d.trim().split(/\s*(?=[ML])\s*/);
+       parts.forEach(part=>{
+         const nums=part.slice(1).trim().split(/[\s,]+/).map(Number);
+         if(nums.length>=2) expand(nums[0], nums[1], pad);
+       });
+     }
+   });
+   if(!found) return {x:0,y:0,w:1200,h:850};
+   const margin=20;
+   const x=Math.max(0, Math.floor(minX)-margin);
+   const y=Math.max(0, Math.floor(minY)-margin);
+   const w=Math.min(1200, Math.ceil(maxX)+margin) - x;
+   const h=Math.min(850, Math.ceil(maxY)+margin) - y;
+   return {x,y,w:Math.max(1,w),h:Math.max(1,h)};
+ }
+
  function drawDiagramToCanvas(){
-   // Logical SVG size is 1200×850; export at 1.5× for good quality with smaller Moodle HTML
+   // Crop to drawn content, then export at 1.5× for good quality with smaller Moodle HTML
    const scale=1.5;
-   const W=1200*scale, H=850*scale;
+   const bounds=getContentBounds();
+   const W=Math.ceil(bounds.w*scale), H=Math.ceil(bounds.h*scale);
    const c=document.createElement('canvas');
    c.width=W; c.height=H;
    const ctx=c.getContext('2d');
    ctx.fillStyle='#fff';
    ctx.fillRect(0,0,W,H);
    ctx.scale(scale,scale);
+   ctx.translate(-bounds.x, -bounds.y);
 
    // 1) Draw placed devices
    placed.querySelectorAll('.object[data-kind="device"]').forEach(g=>{
@@ -343,7 +381,6 @@ const DEVICE_IMAGES = {
        ctx.moveTo(+el.getAttribute('x1'), +el.getAttribute('y1'));
        ctx.lineTo(+el.getAttribute('x2'), +el.getAttribute('y2'));
      }else{
-       // freehand path – parse simple M/L path data
        const d=el.getAttribute('d')||'';
        const parts=d.trim().split(/\s*(?=[ML])\s*/);
        parts.forEach(part=>{
@@ -373,8 +410,8 @@ const DEVICE_IMAGES = {
      }
      const c=drawDiagramToCanvas();
      lastPng=c.toDataURL('image/jpeg', 0.8);
-     $('htmlOutput').value=`<div style="text-align:center;"><img src="${lastPng}" alt="Instrumentation diagram" style="max-width:100%;height:auto;"></div>`;
-     status('Canvas captured (devices + lines). Moodle HTML is ready to copy.');
+     $('htmlOutput').value=`<div style="text-align:left;"><img src="${lastPng}" alt="Instrumentation diagram" style="max-width:100%;height:auto;"></div>`;
+     status('Canvas captured and cropped to content (left-aligned). Moodle HTML is ready to copy.');
    }catch(err){
      console.error(err);
      status('Capture failed: '+err.message);
